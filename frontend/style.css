@@ -583,3 +583,73 @@ button:focus-visible { outline: 3px solid rgba(15, 118, 110, .45); outline-offse
 .ficha { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed var(--borde); }
 .ficha h4 { margin: 0 0 .25rem; }
 .ficha-acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+
+/* ---------- Inicio estilo Huellas & Colitas ---------- */
+.barra-superior h1 { font-size: 1.5rem; }
+
+.marca { display: flex; align-items: center; gap: .5rem; font-size: 1.1rem; line-height: 1.25; }
+.marca .ti { font-size: 1.5rem; }
+#menu button .ti { font-size: 1.25rem; }
+
+/* Pantallas pequeñas: banner, agenda y luego los servicios */
+.inicio-servicios { display: contents; }
+.inicio-banners { order: 1; }
+.agenda { order: 2; }
+.inicio-titulo { order: 3; }
+.inicio-lista { order: 4; }
+
+/* Escritorio: banner a la izquierda, agenda a la derecha y servicios debajo */
+@media (min-width: 1100px) {
+  .inicio { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  .inicio-banners { grid-column: 1; grid-row: 1; }
+  .agenda { grid-column: 2; grid-row: 1; }
+  .inicio-titulo, .inicio-lista { grid-column: 1 / -1; }
+}
+
+/* Banner con la imagen del perro y el gato */
+.banner { position: relative; min-height: 200px; padding: 1.5rem 2rem; }
+.banner-texto { position: relative; z-index: 1; max-width: 15ch; font-size: 1.45rem; }
+.banner-foto {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 62%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 45% 50%;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 38%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 38%);
+  pointer-events: none;
+}
+.banner-cielo { background: linear-gradient(135deg, #1b5f94, #2a86c4); }
+
+/* Agenda: cuadro gris con ícono cuando no hay citas */
+.agenda #agenda-lista > .estado {
+  padding: 1.25rem .5rem;
+  border-radius: 12px;
+  background: var(--fondo);
+  text-align: center;
+}
+.agenda #agenda-lista > .estado::before { content: '📅'; display: block; margin-bottom: .4rem; font-size: 2rem; }
+
+/* Tarjetas de servicios y sus flechas */
+.inicio-lista .servicio-tarjeta {
+  width: 240px;
+  border: 2px solid var(--borde);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .08);
+}
+.inicio-lista .servicio-tarjeta:hover { border-color: var(--primario); }
+.inicio-lista .carrusel-flecha {
+  background: #fff;
+  color: var(--texto);
+  border: 2px solid var(--borde);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .2);
+}
+.inicio-lista .carrusel-flecha:hover { background: var(--fondo); }
+
+@media (max-width: 520px) {
+  .banner { padding: 1rem 1.25rem; }
+  .banner-texto { font-size: 1.15rem; }
+  .banner-foto { width: 58%; }
+  .inicio-lista .servicio-tarjeta { width: 75vw; }
+}

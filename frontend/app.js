@@ -333,7 +333,7 @@ function cambiarVista(nombre, servicio = null) {
   $('pantalla-lista').classList.toggle('oculto', esInicio || esReportes);
   $('pantalla-reportes').classList.toggle('oculto', !esReportes);
   $('titulo-pagina').textContent = esInicio
-    ? 'Inicio'
+    ? 'Veterinaria Huellas & Colitas'
     : esReportes
       ? 'Reportes'
       : servicio || RECURSOS[nombre].titulo;
