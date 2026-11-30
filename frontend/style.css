@@ -1,6 +1,6 @@
 :root {
   --primario: #0f766e;
-  --primario-osc: #134e4a;
+  --primario-osc: #0e635d;
   --fondo: #f1f5f9;
   --borde: #e2e8f0;
   --texto: #1e293b;
@@ -653,3 +653,66 @@ button:focus-visible { outline: 3px solid rgba(15, 118, 110, .45); outline-offse
   .banner-foto { width: 58%; }
   .inicio-lista .servicio-tarjeta { width: 75vw; }
 }
+
+/* ---------- Estilo sobrio v2: azul marino, gris azulado y Inter ---------- */
+:root {
+  --primario: #2f5fcf;
+  --primario-osc: #1f3f8f;
+  --fondo: #e8eef6;
+  --borde: #d5deea;
+  --texto: #1f2a3d;
+  --suave: #5b6b82;
+}
+
+body, button, input, select, textarea { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+body { font-size: 15px; background: var(--fondo); color: var(--texto); }
+
+/* Menú lateral azul marino */
+.lateral { background: #1f2d4a; color: #cbd5e6; border-right: none; }
+.marca { color: #fff; font-size: 1rem; font-weight: 600; }
+.marca .ti { color: #8fb1ff; }
+#menu button { color: #cbd5e6; font-size: .92rem; font-weight: 500; border: 1px solid transparent; }
+#menu button .ti { color: #9fb2d1; }
+#menu button:hover { background: rgba(255, 255, 255, .08); border-color: transparent; }
+#menu button.activo { background: rgba(255, 255, 255, .14); color: #fff; font-weight: 600; border-color: transparent; }
+#menu button.activo .ti { color: #fff; }
+
+/* Etiquetas pequeñas del menú (GENERAL, SERVICIOS, ADMINISTRACIÓN) */
+.menu-etiqueta {
+  padding: 1rem .75rem .35rem;
+  font-size: .7rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #8ea2c4;
+}
+.menu-etiqueta:first-child { padding-top: .25rem; }
+
+/* Barra superior y paneles */
+.barra-superior { background: #f1f5fa; border-bottom: 1px solid var(--borde); }
+.barra-superior h1 { font-size: 1.25rem; font-weight: 600; }
+.panel { background: #fff; border: 1px solid var(--borde); box-shadow: 0 1px 2px rgba(31, 42, 61, .06); }
+th { background: #eef3f9; font-size: .72rem; letter-spacing: .05em; }
+
+/* Botones */
+.btn, .pag-btn, .agenda-tabs button, .btn-menu { border: 1px solid #c3cfdf; }
+.btn.primario { background: var(--primario); border-color: var(--primario); color: #fff; }
+.btn.peligro { background: #fff; color: var(--rojo); border-color: #f1b4b4; }
+.pag-btn.activo, .agenda-tabs button.activo { background: var(--primario); border-color: var(--primario); color: #fff; }
+button:focus-visible { outline: 3px solid rgba(47, 95, 207, .35); }
+
+/* Inicio: banner azul liso y tarjetas de servicios */
+.banner { border: none; box-shadow: none; color: #fff; }
+.banner-cielo { background: #27467f; }
+.banner-azul { background: #2f5fcf; }
+.banner-texto { font-size: 1.4rem; font-weight: 600; }
+.servicios-titulo { font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
+.inicio-lista .servicio-tarjeta { background: #fff; border: 1px solid var(--borde); box-shadow: 0 1px 3px rgba(31, 42, 61, .08); }
+.inicio-lista .servicio-tarjeta:hover { border-color: var(--primario); }
+.servicio-tarjeta .titulo { font-weight: 600; }
+.inicio-banners .carrusel-flecha,
+.inicio-lista .carrusel-flecha { background: #fff; color: var(--texto); border: 1px solid var(--borde); }
+
+/* Inicio de sesión */
+.login { background: #1f2d4a; }
+.login-caja { border: none; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }

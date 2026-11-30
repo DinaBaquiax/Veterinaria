@@ -131,3 +131,17 @@ function aplicarEstiloMenu() {
 
 dibujarInicioServicios();
 aplicarEstiloMenu();
+
+// Etiquetas pequeñas del menú (GENERAL, SERVICIOS, ADMINISTRACIÓN)
+function agregarEtiquetasMenu() {
+  [
+    ['inicio', 'General'],
+    ['servicio:Vacunas', 'Servicios'],
+    ['reportes', 'Administración'],
+  ].forEach(([vista, texto]) => {
+    const boton = document.querySelector(`#menu button[data-vista="${vista}"]`);
+    if (boton) boton.before(el('div', texto, 'menu-etiqueta'));
+  });
+}
+
+agregarEtiquetasMenu();
