@@ -73,7 +73,7 @@ function dibujarInicioServicios() {
       foto.src = b.foto;
       foto.alt = 'Un perro y un gato';
       foto.className = 'banner-foto';
-      foto.addEventListener('error', () => foto.remove()); // si falta la imagen, el banner igual se ve bien
+      foto.addEventListener('error', () => foto.remove()); 
       banner.append(foto);
     } else if (b.imagen) {
       banner.append(el('span', b.imagen, 'banner-imagen'));

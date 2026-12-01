@@ -103,7 +103,9 @@
 
           <div class="rep-acciones">
             <button id="btn-generar" class="btn primario">Generar reporte</button>
-            <button id="btn-csv" class="btn" disabled>Descargar CSV</button>
+            <button id="btn-pdf" class="btn" disabled>Descargar PDF</button>
+            <button id="btn-excel" class="btn" disabled>Descargar Excel</button>
+            <button id="btn-limpiar" class="btn">Limpiar</button>
             <input id="rep-buscar" type="search" placeholder="Buscar en el reporte...">
           </div>
 
@@ -142,7 +144,7 @@
   </dialog>
 
   <!-- Librería externa: PapaParse (se usa para generar el CSV de los reportes) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>

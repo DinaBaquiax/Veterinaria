@@ -1,6 +1,8 @@
 // ============ Utilidades ============
 const $ = (id) => document.getElementById(id);
 
+const NOMBRE_CLINICA = 'Veterinaria Huellas & Colitas';
+
 function el(etiqueta, texto = '', clase = '') {
   const nodo = document.createElement(etiqueta);
   nodo.textContent = texto;
@@ -14,6 +16,29 @@ const fmtFecha = (iso) =>
 const fmtHora = (iso) =>
   new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 
+// Fecha sin hora (por ejemplo, la fecha de nacimiento: "2020-05-17" -> "17/05/2020")
+function fmtSoloFecha(texto) {
+  if (!texto) return '—';
+  const [a, m, d] = String(texto).slice(0, 10).split('-').map(Number);
+  return new Date(a, m - 1, d).toLocaleDateString('es', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  });
+}
+
+// Primera letra en mayúscula ("perro" -> "Perro")
+function cap(texto) {
+  if (!texto) return '—';
+  const t = String(texto);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+// Fecha de hoy como texto local (para los nombres de archivo)
+function hoyTexto() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 // Convierte una fecha ISO al formato de <input type="datetime-local">
 function aInputLocal(iso) {
   const d = new Date(iso);
@@ -21,7 +46,7 @@ function aInputLocal(iso) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-// Cuadro con etiqueta y valor (se usa en el detalle y en los reportes)
+// Cuadro con etiqueta y valor (se usa en el detalle)
 function cajaDato(etiqueta, valor, clase = 'dato') {
   const caja = el('div', '', clase);
   caja.append(el('span', etiqueta, 'dato-etiqueta'), el('strong', valor, 'dato-valor'));
@@ -146,7 +171,7 @@ const RECURSOS = {
     columnas: [
       ['codigo', 'Código'],
       ['nombre', 'Nombre'],
-      ['especie', 'Especie'],
+      ['especie', 'Especie', cap],
       ['raza', 'Raza'],
       ['cliente_nombre', 'Cliente'],
     ],
@@ -157,7 +182,8 @@ const RECURSOS = {
       },
       { name: 'nombre', label: 'Nombre de la mascota', type: 'text', required: true },
       {
-        name: 'especie', label: 'Especie', type: 'select', required: true,
+        // conOtro: si se elige "Otro", aparece un cuadro para escribir la especie
+        name: 'especie', label: 'Especie', type: 'select', required: true, conOtro: true,
         opciones: [['perro', 'Perro'], ['gato', 'Gato'], ['ave', 'Ave'], ['otro', 'Otro']],
       },
       { name: 'raza', label: 'Raza', type: 'text' },
@@ -496,6 +522,8 @@ async function cargar() {
   try {
     filas = await api(`${recurso}/`);
     if (servicioActivo) filas = filas.filter((f) => f.motivo === servicioActivo);
+    // Lo más nuevo primero: el último registro agregado sale arriba
+    filas.sort((a, b) => b.id - a.id);
     dibujarTabla();
   } catch (e) {
     filas = [];
@@ -607,7 +635,7 @@ async function abrirFormulario(item = null, inicial = {}) {
       const opciones = c.opciones || cache[c.origen].map((o) => [o.id, c.etiqueta(o)]);
       opciones.forEach(([valor, texto]) => input.append(new Option(texto, valor)));
       // Si el valor guardado no está en la lista (por ejemplo, un motivo escrito antes a mano), se agrega
-      if (c.opciones && valorInicial != null &&
+      if (c.opciones && !c.conOtro && valorInicial != null &&
           !opciones.some(([v]) => String(v) === String(valorInicial))) {
         input.append(new Option(valorInicial, valorInicial));
       }
@@ -621,11 +649,39 @@ async function abrirFormulario(item = null, inicial = {}) {
     input.id = `f-${c.name}`;
     if (c.required) input.required = true;
 
-    if (valorInicial != null) {
+    // Campo con opción "Otro": al elegirla aparece un cuadro para escribir cuál es
+    let otro = null;
+    if (c.conOtro) {
+      otro = document.createElement('input');
+      otro.type = 'text';
+      otro.id = `f-${c.name}-otro`;
+      otro.className = 'otro-especie oculto';
+      otro.placeholder = 'Escribe cuál es';
+      otro.maxLength = 50;
+
+      const sincronizar = () => {
+        const visible = input.value === 'otro';
+        otro.classList.toggle('oculto', !visible);
+        otro.required = visible;
+      };
+      input.addEventListener('change', sincronizar);
+
+      if (valorInicial != null) {
+        if (c.opciones.some(([v]) => v === String(valorInicial))) {
+          input.value = String(valorInicial);
+        } else {
+          // Una especie escrita antes a mano: se muestra como "Otro" con su texto
+          input.value = 'otro';
+          otro.value = String(valorInicial);
+        }
+      }
+      sincronizar();
+    } else if (valorInicial != null) {
       input.value = c.type === 'datetime-local' ? aInputLocal(valorInicial) : String(valorInicial);
     }
 
     etiqueta.append(input);
+    if (otro) etiqueta.append(otro);
     contenedor.append(etiqueta);
   }
 
@@ -646,6 +702,18 @@ $('formulario').addEventListener('submit', async (ev) => {
 
   for (const c of cfg.campos) {
     let valor = $(`f-${c.name}`).value;
+
+    // Si se eligió "Otro", se guarda lo que la persona escribió
+    if (c.conOtro && valor === 'otro') {
+      const escrito = $(`f-${c.name}-otro`).value.trim();
+      if (!escrito) {
+        $('form-error').textContent = `Escribe cuál es: ${c.label.toLowerCase()}.`;
+        $(`f-${c.name}-otro`).focus();
+        return;
+      }
+      valor = escrito;
+    }
+
     if (c.type === 'select' || c.type === 'date') valor = valor === '' ? null : valor;
     if (c.type === 'datetime-local' && valor) valor = new Date(valor).toISOString();
     datos[c.name] = valor;
@@ -674,6 +742,7 @@ $('formulario').addEventListener('submit', async (ev) => {
 
     $('dialogo').close();
     mostrarMensaje(editando ? 'Registro actualizado correctamente.' : 'Registro creado correctamente.');
+    if (!editando) pagina = 1; // lo nuevo sale arriba, en la primera página
     await cargar();
   } catch (e) {
     $('form-error').textContent = textoError(e);
@@ -701,6 +770,7 @@ async function eliminar(item) {
 async function verDetalle(item) {
   const cfg = RECURSOS[recurso];
   const cont = $('detalle-contenido');
+  $('detalle').classList.remove('ancho');
   cont.replaceChildren(el('h3', `Detalle de ${cfg.singular}`));
 
   const lista = el('div', '', 'detalle-grid');
@@ -746,7 +816,7 @@ async function verDetalle(item) {
   }
 }
 
-// ============ Reporte de un cliente o una mascota ============
+// ============ Reporte de un cliente o una mascota (carnet veterinario) ============
 // Arma la ficha de una mascota: última visita, próxima cita e historial (consultas y citas)
 function armarFicha(mascota, citas, consultas) {
   const ahora = new Date();
@@ -779,22 +849,154 @@ function armarFicha(mascota, citas, consultas) {
   return { mascota, ultima, proxima, historial };
 }
 
+// Un campo del carnet: etiqueta pequeña y valor con línea debajo
+function campoCarnet(etiqueta, valor) {
+  const caja = el('div', '', 'carnet-campo');
+  caja.append(
+    el('span', etiqueta, 'carnet-etiqueta'),
+    el('strong', valor === '' || valor == null ? '—' : valor, 'carnet-valor')
+  );
+  return caja;
+}
+
+function grillaCarnet(campos) {
+  const grilla = el('div', '', 'carnet-grid');
+  campos.forEach(([etiqueta, valor]) => grilla.append(campoCarnet(etiqueta, valor)));
+  return grilla;
+}
+
+// Tarjeta con encabezado azul marino, nombre de la clínica y código
+function crearCarnet(titulo, codigo) {
+  const tarjeta = el('section', '', 'carnet');
+  const cabecera = el('div', '', 'carnet-cab');
+  const textos = el('div');
+  textos.append(el('strong', titulo, 'carnet-titulo'), el('span', NOMBRE_CLINICA, 'carnet-sub'));
+  cabecera.append(el('span', '', 'ti ti-paw'), textos);
+  if (codigo) cabecera.append(el('span', codigo, 'carnet-codigo'));
+
+  const cuerpo = el('div', '', 'carnet-cuerpo');
+  tarjeta.append(cabecera, cuerpo);
+  return { tarjeta, cuerpo };
+}
+
+// Historial en tabla: fecha, tipo, servicio y detalle
+function tablaHistorial(historial) {
+  if (!historial.length) {
+    return el('p', 'Aún no tiene consultas ni citas registradas.', 'estado');
+  }
+
+  const envoltura = el('div', '', 'tabla-wrap');
+  const tabla = document.createElement('table');
+  tabla.className = 'hist';
+
+  const cabecera = document.createElement('tr');
+  ['Fecha', 'Tipo', 'Servicio', 'Detalle'].forEach((t) => cabecera.append(el('th', t)));
+  const thead = document.createElement('thead');
+  thead.append(cabecera);
+
+  const tbody = document.createElement('tbody');
+  historial.forEach((h) => {
+    const tr = document.createElement('tr');
+    const detalle = document.createElement('td');
+    if (h.tipo === 'Consulta') {
+      detalle.append(
+        el('div', `Diagnóstico: ${h.consulta.diagnostico}`),
+        el('div', `Tratamiento: ${h.consulta.tratamiento}`)
+      );
+      if (h.consulta.observaciones) detalle.append(el('div', `Comentario: ${h.consulta.observaciones}`));
+    } else {
+      detalle.append(el('div', `Estado: ${ESTADOS_CITA[h.estado] || h.estado}`));
+    }
+    tr.append(el('td', fmtFecha(h.fecha)), el('td', h.tipo), el('td', h.motivo), detalle);
+    tbody.append(tr);
+  });
+
+  tabla.append(thead, tbody);
+  envoltura.append(tabla);
+  return envoltura;
+}
+
+// Carnet de una mascota con sus visitas, el botón para agendar y el historial.
+// "propietario" es opcional: si se pasa, el carnet incluye sus datos.
+function seccionMascotaDOM(ficha, propietario) {
+  const m = ficha.mascota;
+  const seccion = el('section', '', 'ficha');
+  const { tarjeta, cuerpo } = crearCarnet('Carnet veterinario', m.codigo);
+
+  cuerpo.append(
+    grillaCarnet([
+      ['Nombre', m.nombre],
+      ['Fecha de nacimiento', fmtSoloFecha(m.fecha_nacimiento)],
+      ['Especie', cap(m.especie)],
+      ['Raza', m.raza],
+      ['Sexo', cap(m.sexo)],
+      ['Código', m.codigo],
+    ])
+  );
+
+  if (propietario) {
+    cuerpo.append(
+      el('h5', 'Propietario', 'carnet-seccion'),
+      grillaCarnet([
+        ['Propietario', `${propietario.nombre} ${propietario.apellido}`],
+        ['Celular', propietario.telefono],
+        ['E-mail', propietario.email],
+        ['Dirección', propietario.direccion],
+      ])
+    );
+  }
+
+  cuerpo.append(
+    el('h5', 'Visitas', 'carnet-seccion'),
+    grillaCarnet([
+      ['Última visita', ficha.ultima ? fmtFecha(ficha.ultima) : 'Sin visitas registradas'],
+      [
+        'Próxima cita',
+        ficha.proxima
+          ? `${fmtFecha(ficha.proxima.fecha_hora)} · ${ficha.proxima.motivo}`
+          : 'Sin cita programada',
+      ],
+    ])
+  );
+
+  // Opción para asignar la próxima cita (abre "Haz una cita" con la mascota ya elegida)
+  const acciones = el('div', '', 'ficha-acciones');
+  const agendar = el(
+    'button',
+    ficha.proxima ? 'Agendar otra cita' : 'Agendar próxima cita',
+    'btn chico primario'
+  );
+  agendar.addEventListener('click', () => {
+    $('detalle').close();
+    cambiarVista('citas');
+    abrirFormulario(null, { mascota: m.id });
+  });
+  acciones.append(agendar);
+
+  seccion.append(tarjeta, acciones, el('h4', 'Historial'), tablaHistorial(ficha.historial));
+  return seccion;
+}
+
 // Muestra el reporte (ventana) del cliente o de la mascota de la fila
 async function verReporte(item) {
   const esCliente = recurso === 'clientes';
   const nombre = esCliente ? `${item.nombre} ${item.apellido}` : item.nombre;
   const cont = $('detalle-contenido');
 
+  $('detalle').classList.add('ancho');
   cont.replaceChildren(el('h3', `Reporte de ${nombre}`), el('p', 'Cargando reporte…', 'estado'));
   $('detalle').showModal();
 
   let fichas;
+  let propietario;
   try {
-    const [mascotas, citas, consultas] = await Promise.all([
+    const [mascotas, citas, consultas, clientes] = await Promise.all([
       api('mascotas/'),
       api('citas/'),
       api('consultas/'),
+      api('clientes/'),
     ]);
+    propietario = esCliente ? item : clientes.find((c) => c.id === item.cliente) || null;
     const suyas = esCliente ? mascotas.filter((m) => m.cliente === item.id) : [item];
     fichas = suyas.map((m) => armarFicha(m, citas, consultas));
   } catch (e) {
@@ -809,86 +1011,37 @@ async function verReporte(item) {
     return;
   }
 
-  const titulo = el('h3', `Reporte de ${nombre}`);
-  if (item.codigo) titulo.append(el('span', item.codigo, 'codigo'));
-
+  // Título y botón de PDF
+  const barra = el('div', '', 'reporte-barra');
+  barra.append(el('h3', `Reporte de ${nombre}`));
   const pdf = el('button', 'Descargar PDF', 'btn primario');
-  pdf.addEventListener('click', () =>
-    descargarPDF({ nombre, codigo: item.codigo, fichas })
-  );
-  const barra = el('div', '', 'ficha-acciones');
+  pdf.addEventListener('click', () => descargarFichaPDF({ esCliente, propietario, fichas }));
   barra.append(pdf);
-
-  cont.replaceChildren(titulo, barra);
+  cont.replaceChildren(barra);
 
   if (esCliente) {
-    cont.append(el('p', `Mascotas registradas: ${fichas.length}`, 'suave'));
+    // Ficha del propietario
+    const { tarjeta, cuerpo } = crearCarnet('Ficha del cliente', item.codigo);
+    cuerpo.append(
+      grillaCarnet([
+        ['Nombre', nombre],
+        ['Código', item.codigo],
+        ['Celular', item.telefono],
+        ['E-mail', item.email],
+        ['Dirección', item.direccion],
+        ['Mascotas registradas', String(fichas.length)],
+      ])
+    );
+    cont.append(tarjeta);
     if (!fichas.length) {
       cont.append(el('p', 'Este cliente aún no tiene mascotas registradas.', 'estado'));
     }
   }
 
-  fichas.forEach((f) => {
-    const m = f.mascota;
-    const seccion = el('section', '', 'ficha');
-
-    const enc = el('h4', m.nombre);
-    if (m.codigo) enc.append(el('span', m.codigo, 'codigo'));
-    seccion.append(enc);
-    seccion.append(
-      el('p', [m.especie, m.raza, `Cliente: ${m.cliente_nombre}`].filter(Boolean).join(' · '), 'suave')
-    );
-
-    const cuadros = el('div', '', 'detalle-grid');
-    cuadros.append(
-      cajaDato('Última visita', f.ultima ? fmtFecha(f.ultima) : 'Sin visitas registradas'),
-      cajaDato(
-        'Próxima cita',
-        f.proxima ? `${fmtFecha(f.proxima.fecha_hora)} · ${f.proxima.motivo}` : 'Sin cita programada'
-      )
-    );
-    seccion.append(cuadros);
-
-    // Opción para asignar la próxima cita (abre "Haz una cita" con la mascota ya elegida)
-    const acciones = el('div', '', 'ficha-acciones');
-    const agendar = el(
-      'button',
-      f.proxima ? 'Agendar otra cita' : 'Agendar próxima cita',
-      'btn chico primario'
-    );
-    agendar.addEventListener('click', () => {
-      $('detalle').close();
-      cambiarVista('citas');
-      abrirFormulario(null, { mascota: m.id });
-    });
-    acciones.append(agendar);
-    seccion.append(acciones);
-
-    seccion.append(el('strong', 'Historial'));
-    if (!f.historial.length) {
-      seccion.append(el('p', 'Aún no tiene consultas ni citas registradas.', 'estado'));
-    }
-    f.historial.forEach((h) => {
-      const tarjeta = el('div', '', 'consulta');
-      if (h.tipo === 'Consulta') {
-        tarjeta.append(
-          el('strong', `${fmtFecha(h.fecha)} · Consulta · ${h.motivo}`),
-          el('p', `Diagnóstico: ${h.consulta.diagnostico}`),
-          el('p', `Tratamiento: ${h.consulta.tratamiento}`)
-        );
-      } else {
-        tarjeta.append(
-          el('strong', `${fmtFecha(h.fecha)} · Cita · ${h.motivo}`),
-          el('p', `Estado: ${ESTADOS_CITA[h.estado] || h.estado}`)
-        );
-      }
-      seccion.append(tarjeta);
-    });
-
-    cont.append(seccion);
-  });
+  fichas.forEach((f) => cont.append(seccionMascotaDOM(f, esCliente ? null : propietario)));
 }
 
+// ============ PDF organizado con la librería externa jsPDF ============
 // Quita caracteres que el PDF no muestra bien (espacios especiales, rayas largas, puntos suspensivos)
 function limpiarPDF(texto) {
   return String(texto ?? '')
@@ -897,107 +1050,317 @@ function limpiarPDF(texto) {
     .replace(/…/g, '...');
 }
 
-// Descarga el reporte en PDF usando la librería externa jsPDF
-function descargarPDF({ nombre, codigo, fichas }) {
+// Crea un documento y devuelve las herramientas para escribirlo:
+// encabezado, seccion, campos (en columnas), texto y tabla
+function nuevoPDF({ horizontal = false } = {}) {
   if (!window.jspdf) {
     mostrarMensaje('No se pudo cargar la librería jsPDF. Revisa tu conexión a internet.', 'error');
-    return;
+    return null;
   }
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const margen = 15;
-  const anchoUtil = 210 - margen * 2;
-  const limite = 297 - margen;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' });
+  const ancho = horizontal ? 297 : 210;
+  const alto = horizontal ? 210 : 297;
+  const margen = 14;
+  const util = ancho - margen * 2;
+  const limite = alto - 16;
   let y = margen;
 
-  // Escribe un texto (con saltos de línea y de página automáticos)
-  const escribir = (texto, { tam = 10, negrita = false, color = [30, 41, 59], sangria = 0 } = {}) => {
-    doc.setFont('helvetica', negrita ? 'bold' : 'normal');
-    doc.setFontSize(tam);
-    doc.setTextColor(...color);
-    const alto = tam * 0.42;
-    doc.splitTextToSize(limpiarPDF(texto), anchoUtil - sangria).forEach((linea) => {
-      if (y + alto > limite) {
-        doc.addPage();
-        y = margen;
-      }
-      doc.text(linea, margen + sangria, y);
-      y += alto;
-    });
+  const color = {
+    marino: [31, 45, 74],
+    texto: [31, 42, 61],
+    suave: [91, 107, 130],
+    linea: [203, 213, 225],
+    fondo: [238, 243, 249],
   };
 
-  escribir(`Reporte de ${nombre}${codigo ? ` (${codigo})` : ''}`, {
-    tam: 16, negrita: true, color: [15, 118, 110],
-  });
-  escribir(`Generado el ${fmtFecha(new Date())}`, { tam: 9, color: [100, 116, 139] });
-  y += 4;
-
-  if (!fichas.length) escribir('Este cliente aún no tiene mascotas registradas.');
-
-  fichas.forEach((f) => {
-    const m = f.mascota;
-
-    // Línea separadora entre mascotas
-    if (y + 12 > limite) {
+  // Si no cabe lo que sigue, pasa a una página nueva
+  const salto = (necesario) => {
+    if (y + necesario > limite) {
       doc.addPage();
       y = margen;
     }
-    y += 3;
-    doc.setDrawColor(203, 213, 225);
-    doc.line(margen, y, 210 - margen, y);
-    y += 6;
+  };
 
-    escribir(`${m.nombre}${m.codigo ? ` (${m.codigo})` : ''}`, { tam: 13, negrita: true });
-    escribir([m.especie, m.raza, `Cliente: ${m.cliente_nombre}`].filter(Boolean).join(' - '), {
-      tam: 9, color: [100, 116, 139],
-    });
-    y += 2;
-    escribir(`Última visita: ${f.ultima ? fmtFecha(f.ultima) : 'Sin visitas registradas'}`, { negrita: true });
-    escribir(
-      `Próxima cita: ${f.proxima ? `${fmtFecha(f.proxima.fecha_hora)} - ${f.proxima.motivo}` : 'Sin cita programada'}`,
-      { negrita: true }
-    );
-    y += 3;
-    escribir('Historial', { tam: 11, negrita: true });
-
-    if (!f.historial.length) {
-      escribir('Aún no tiene consultas ni citas registradas.', { sangria: 3 });
-    }
-    f.historial.forEach((h) => {
-      y += 1.5;
-      if (h.tipo === 'Consulta') {
-        escribir(`${fmtFecha(h.fecha)} - Consulta: ${h.motivo}`, { negrita: true, sangria: 3 });
-        escribir(`Diagnóstico: ${h.consulta.diagnostico}`, { sangria: 6 });
-        escribir(`Tratamiento: ${h.consulta.tratamiento}`, { sangria: 6 });
-        if (h.consulta.observaciones) {
-          escribir(`Comentario: ${h.consulta.observaciones}`, { sangria: 6 });
-        }
-      } else {
-        escribir(
-          `${fmtFecha(h.fecha)} - Cita (${ESTADOS_CITA[h.estado] || h.estado}): ${h.motivo}`,
-          { negrita: true, sangria: 3 }
-        );
-      }
-    });
-  });
-
-  // Numeración de páginas
-  const total = doc.getNumberOfPages();
-  for (let i = 1; i <= total; i++) {
-    doc.setPage(i);
+  // Banda superior con el título, la clínica, el código y la fecha
+  const encabezado = (titulo, subtitulo, codigo) => {
+    doc.setFillColor(...color.marino);
+    doc.rect(0, 0, ancho, 26, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.text(limpiarPDF(titulo), margen, 12);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Página ${i} de ${total}`, 210 - margen, 297 - 8, { align: 'right' });
+    doc.setFontSize(10);
+    doc.text(limpiarPDF(subtitulo), margen, 19);
+    if (codigo) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text(limpiarPDF(codigo), ancho - margen, 12, { align: 'right' });
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(`Generado el ${limpiarPDF(fmtFecha(new Date()))}`, ancho - margen, 19, { align: 'right' });
+    y = 34;
+  };
+
+  // Título de sección con fondo gris azulado
+  const seccion = (titulo) => {
+    salto(14);
+    y += 3;
+    doc.setFillColor(...color.fondo);
+    doc.rect(margen, y - 4.5, util, 7, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...color.marino);
+    doc.text(limpiarPDF(titulo).toUpperCase(), margen + 2, y);
+    y += 7;
+  };
+
+  // Texto corrido
+  const texto = (contenido, { tam = 10, negrita = false, tono = color.texto } = {}) => {
+    doc.setFont('helvetica', negrita ? 'bold' : 'normal');
+    doc.setFontSize(tam);
+    doc.setTextColor(...tono);
+    const alturaLinea = tam * 0.42;
+    doc.splitTextToSize(limpiarPDF(contenido), util).forEach((linea) => {
+      salto(alturaLinea);
+      doc.text(linea, margen, y);
+      y += alturaLinea;
+    });
+  };
+
+  // Campos en columnas: etiqueta pequeña, valor en negrita y una línea debajo
+  const campos = (lista, columnas = 2) => {
+    const separacion = 6;
+    const anchoCol = (util - separacion * (columnas - 1)) / columnas;
+
+    for (let i = 0; i < lista.length; i += columnas) {
+      const fila = lista.slice(i, i + columnas);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      const lineas = fila.map(([, valor]) =>
+        doc.splitTextToSize(limpiarPDF(valor === '' || valor == null ? '-' : valor), anchoCol)
+      );
+      const maximo = Math.max(...lineas.map((l) => l.length));
+      const altoFila = 5 + maximo * 4.4 + 2.5;
+      salto(altoFila);
+
+      fila.forEach(([etiqueta], j) => {
+        const x = margen + j * (anchoCol + separacion);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(...color.suave);
+        doc.text(limpiarPDF(etiqueta).toUpperCase(), x, y + 3);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(...color.texto);
+        lineas[j].forEach((l, k) => doc.text(l, x, y + 8 + k * 4.4));
+        doc.setDrawColor(...color.linea);
+        doc.line(x, y + altoFila - 1, x + anchoCol, y + altoFila - 1);
+      });
+      y += altoFila + 1;
+    }
+  };
+
+  // Tabla con encabezado azul marino, filas alternadas y salto de página
+  // columnas: [{ titulo, peso }]  filas: arreglo de arreglos de texto
+  const tabla = (columnas, filas) => {
+    const pesoTotal = columnas.reduce((suma, c) => suma + (c.peso || 1), 0);
+    const anchos = columnas.map((c) => (util * (c.peso || 1)) / pesoTotal);
+    const relleno = 2;
+    const tam = 9;
+    const alturaLinea = tam * 0.42;
+
+    const dibujarEncabezado = () => {
+      salto(9);
+      doc.setFillColor(...color.marino);
+      doc.rect(margen, y, util, 7, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(tam);
+      doc.setTextColor(255, 255, 255);
+      let x = margen;
+      columnas.forEach((c, i) => {
+        doc.text(limpiarPDF(c.titulo), x + relleno, y + 4.8);
+        x += anchos[i];
+      });
+      y += 7;
+    };
+
+    dibujarEncabezado();
+
+    filas.forEach((fila, n) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(tam);
+      const celdas = fila.map((valor, i) =>
+        doc.splitTextToSize(limpiarPDF(valor === '' || valor == null ? '-' : valor), anchos[i] - relleno * 2)
+      );
+      const altoFila = Math.max(...celdas.map((l) => l.length)) * alturaLinea + relleno * 2;
+
+      if (y + altoFila > limite) {
+        doc.addPage();
+        y = margen;
+        dibujarEncabezado();
+      }
+      if (n % 2 === 1) {
+        doc.setFillColor(...color.fondo);
+        doc.rect(margen, y, util, altoFila, 'F');
+      }
+      doc.setDrawColor(...color.linea);
+      doc.line(margen, y + altoFila, margen + util, y + altoFila);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(tam);
+      doc.setTextColor(...color.texto);
+      let x = margen;
+      celdas.forEach((lineas, i) => {
+        lineas.forEach((l, k) => doc.text(l, x + relleno, y + relleno + 2.8 + k * alturaLinea));
+        x += anchos[i];
+      });
+      y += altoFila;
+    });
+    y += 3;
+  };
+
+  // Numera las páginas y guarda el archivo
+  const guardar = (archivo) => {
+    const total = doc.getNumberOfPages();
+    for (let i = 1; i <= total; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...color.suave);
+      doc.text(limpiarPDF(NOMBRE_CLINICA), margen, alto - 7);
+      doc.text(`Página ${i} de ${total}`, ancho - margen, alto - 7, { align: 'right' });
+    }
+    doc.save(archivo.replace(/\s+/g, '-'));
+  };
+
+  return { encabezado, seccion, texto, campos, tabla, guardar };
+}
+
+// Columnas y filas del historial (consultas y citas) para las tablas del PDF
+const COLUMNAS_HISTORIAL = [
+  { titulo: 'Fecha', peso: 1.3 },
+  { titulo: 'Tipo', peso: 0.9 },
+  { titulo: 'Servicio', peso: 1.3 },
+  { titulo: 'Detalle', peso: 4 },
+];
+
+function filasHistorial(historial) {
+  return historial.map((h) => {
+    const detalle =
+      h.tipo === 'Consulta'
+        ? [
+            `Diagnóstico: ${h.consulta.diagnostico}`,
+            `Tratamiento: ${h.consulta.tratamiento}`,
+            h.consulta.observaciones ? `Comentario: ${h.consulta.observaciones}` : '',
+          ].filter(Boolean).join('\n')
+        : `Estado: ${ESTADOS_CITA[h.estado] || h.estado}`;
+    return [fmtFecha(h.fecha), h.tipo, h.motivo, detalle];
+  });
+}
+
+// PDF del carnet de una mascota o de la ficha de un cliente
+function descargarFichaPDF({ esCliente, propietario, fichas }) {
+  const pdf = nuevoPDF();
+  if (!pdf) return;
+
+  const duenio = propietario ? `${propietario.nombre} ${propietario.apellido}` : '';
+
+  if (esCliente) {
+    pdf.encabezado('FICHA DE CLIENTE', NOMBRE_CLINICA, propietario.codigo);
+    pdf.seccion('Datos del propietario');
+    pdf.campos([
+      ['Nombre', duenio],
+      ['Código', propietario.codigo],
+      ['Celular', propietario.telefono],
+      ['E-mail', propietario.email],
+      ['Dirección', propietario.direccion],
+      ['Mascotas registradas', String(fichas.length)],
+    ]);
+
+    pdf.seccion('Mascotas');
+    if (!fichas.length) {
+      pdf.texto('Este cliente aún no tiene mascotas registradas.');
+    } else {
+      pdf.tabla(
+        [
+          { titulo: 'Código', peso: 1.1 },
+          { titulo: 'Nombre', peso: 1.2 },
+          { titulo: 'Especie', peso: 1 },
+          { titulo: 'Raza', peso: 1.2 },
+          { titulo: 'Última visita', peso: 1.5 },
+          { titulo: 'Próxima cita', peso: 2.2 },
+        ],
+        fichas.map((f) => [
+          f.mascota.codigo,
+          f.mascota.nombre,
+          cap(f.mascota.especie),
+          f.mascota.raza,
+          f.ultima ? fmtFecha(f.ultima) : 'Sin visitas',
+          f.proxima ? `${fmtFecha(f.proxima.fecha_hora)} - ${f.proxima.motivo}` : 'Sin cita',
+        ])
+      );
+
+      fichas.forEach((f) => {
+        pdf.seccion(`Historial de ${f.mascota.nombre}`);
+        if (!f.historial.length) pdf.texto('Sin consultas ni citas registradas.');
+        else pdf.tabla(COLUMNAS_HISTORIAL, filasHistorial(f.historial));
+      });
+    }
+
+    pdf.guardar(`ficha-${propietario.codigo || 'cliente'}-${hoyTexto()}.pdf`);
+    mostrarMensaje('PDF descargado correctamente.');
+    return;
   }
 
-  const archivo = `reporte-${codigo || nombre}-${new Date().toISOString().slice(0, 10)}.pdf`;
-  doc.save(archivo.replace(/\s+/g, '-'));
+  // Carnet de una mascota
+  const f = fichas[0];
+  const m = f.mascota;
+  pdf.encabezado('CARNET VETERINARIO', NOMBRE_CLINICA, m.codigo);
+
+  pdf.seccion('Datos de la mascota');
+  pdf.campos([
+    ['Nombre', m.nombre],
+    ['Fecha de nacimiento', fmtSoloFecha(m.fecha_nacimiento)],
+    ['Especie', cap(m.especie)],
+    ['Raza', m.raza],
+    ['Sexo', cap(m.sexo)],
+    ['Código', m.codigo],
+  ]);
+
+  pdf.seccion('Datos del propietario');
+  pdf.campos(
+    propietario
+      ? [
+          ['Propietario', duenio],
+          ['Celular', propietario.telefono],
+          ['E-mail', propietario.email],
+          ['Dirección', propietario.direccion],
+        ]
+      : [['Propietario', m.cliente_nombre]]
+  );
+
+  pdf.seccion('Visitas');
+  pdf.campos([
+    ['Última visita', f.ultima ? fmtFecha(f.ultima) : 'Sin visitas registradas'],
+    [
+      'Próxima cita',
+      f.proxima ? `${fmtFecha(f.proxima.fecha_hora)} - ${f.proxima.motivo}` : 'Sin cita programada',
+    ],
+  ]);
+
+  pdf.seccion('Historial');
+  if (!f.historial.length) pdf.texto('Aún no tiene consultas ni citas registradas.');
+  else pdf.tabla(COLUMNAS_HISTORIAL, filasHistorial(f.historial));
+
+  pdf.guardar(`carnet-${m.codigo || m.nombre}-${hoyTexto()}.pdf`);
   mostrarMensaje('PDF descargado correctamente.');
 }
 
-// ============ Reportes (pantalla de Reportes con CSV) ============
+// ============ Reportes (pantalla de Reportes con PDF y Excel) ============
 // Qué reportes existen: de dónde salen los datos, por qué campo de fecha se filtran y qué columnas llevan
 const REPORTES = {
   clientes: {
@@ -1022,11 +1385,11 @@ const REPORTES = {
     columnas: [
       ['codigo', 'Código'],
       ['nombre', 'Nombre'],
-      ['especie', 'Especie'],
+      ['especie', 'Especie', cap],
       ['raza', 'Raza'],
-      ['sexo', 'Sexo'],
+      ['sexo', 'Sexo', cap],
       ['cliente_nombre', 'Cliente'],
-      ['fecha_nacimiento', 'Nacimiento'],
+      ['fecha_nacimiento', 'Nacimiento', fmtSoloFecha],
     ],
   },
   citas: {
@@ -1040,7 +1403,7 @@ const REPORTES = {
       ['mascota_nombre', 'Mascota'],
       ['fecha_hora', 'Fecha y hora', fmtFecha],
       ['motivo', 'Servicio'],
-      ['estado', 'Estado'],
+      ['estado', 'Estado', cap],
     ],
   },
   consultas: {
@@ -1060,7 +1423,7 @@ const REPORTES = {
   },
 };
 
-let reporte = null; // { tipo, cfg, filas } del último reporte generado
+let reporte = null; // { tipo, cfg, filas, filtros } del último reporte generado
 let reportePagina = 1;
 let reportePorPagina = 10;
 let reportesListos = false;
@@ -1099,6 +1462,8 @@ async function generarReporte() {
   const cfg = REPORTES[tipo];
   const desde = $('rep-desde').value;
   const hasta = $('rep-hasta').value;
+  const servicio = cfg.filtroServicio ? $('rep-servicio').value : '';
+  const estado = cfg.filtroEstado ? $('rep-estado').value : '';
 
   if (desde && hasta && desde > hasta) {
     mostrarMensaje('La fecha «Desde» no puede ser posterior a «Hasta».', 'error');
@@ -1120,14 +1485,13 @@ async function generarReporte() {
       const fin = new Date(`${hasta}T23:59:59.999`);
       datos = datos.filter((f) => new Date(f[cfg.campoFecha]) <= fin);
     }
+    if (servicio) datos = datos.filter((f) => f.motivo === servicio);
+    if (estado) datos = datos.filter((f) => f.estado === estado);
 
-    const servicio = $('rep-servicio').value;
-    if (cfg.filtroServicio && servicio) datos = datos.filter((f) => f.motivo === servicio);
+    // Lo más nuevo primero
+    datos.sort((a, b) => b.id - a.id);
 
-    const estado = $('rep-estado').value;
-    if (cfg.filtroEstado && estado) datos = datos.filter((f) => f.estado === estado);
-
-    reporte = { tipo, cfg, filas: datos };
+    reporte = { tipo, cfg, filas: datos, filtros: { desde, hasta, servicio, estado } };
     reportePagina = 1;
     $('rep-buscar').value = '';
     dibujarReporte();
@@ -1138,6 +1502,21 @@ async function generarReporte() {
     boton.disabled = false;
     boton.textContent = 'Generar reporte';
   }
+}
+
+// Limpia los filtros y el buscador. Si ya había un reporte, vuelve a mostrar toda la información.
+async function limpiarReporte() {
+  $('rep-desde').value = '';
+  $('rep-hasta').value = '';
+  $('rep-servicio').value = '';
+  $('rep-estado').value = '';
+  $('rep-buscar').value = '';
+  reportePagina = 1;
+
+  if (reporte) await generarReporte();
+  else dibujarReporte();
+
+  mostrarMensaje('Filtros limpiados. Se muestra toda la información.');
 }
 
 // Filas del reporte que coinciden con el buscador reactivo
@@ -1159,6 +1538,20 @@ function contarPor(lista, campo) {
   return Object.entries(cuenta).sort((a, b) => b[1] - a[1]);
 }
 
+// Texto con los filtros usados (para el PDF)
+function textoFiltros() {
+  if (!reporte) return 'Sin filtros';
+  const { desde, hasta, servicio, estado } = reporte.filtros;
+  const partes = [];
+  if (desde) partes.push(`Desde ${fmtSoloFecha(desde)}`);
+  if (hasta) partes.push(`Hasta ${fmtSoloFecha(hasta)}`);
+  if (servicio) partes.push(`Servicio: ${servicio}`);
+  if (estado) partes.push(`Estado: ${cap(estado)}`);
+  const busqueda = $('rep-buscar').value.trim();
+  if (busqueda) partes.push(`Búsqueda: «${busqueda}»`);
+  return partes.length ? partes.join(' | ') : 'Sin filtros';
+}
+
 // Dibuja la vista previa del reporte: resumen, tabla y paginación
 function dibujarReporte() {
   const thead = document.querySelector('#rep-tabla thead');
@@ -1171,20 +1564,22 @@ function dibujarReporte() {
   if (!reporte) {
     $('rep-mensaje').textContent =
       'Elige el tipo de reporte, ajusta los filtros y presiona «Generar reporte».';
-    $('btn-csv').disabled = true;
+    $('btn-pdf').disabled = true;
+    $('btn-excel').disabled = true;
     return;
   }
 
   const cfg = reporte.cfg;
   const visibles = filasDelReporte();
-  $('btn-csv').disabled = !visibles.length;
+  $('btn-pdf').disabled = !visibles.length;
+  $('btn-excel').disabled = !visibles.length;
   $('rep-mensaje').textContent = visibles.length ? '' : 'No hay registros con esos filtros.';
 
   // Resumen: total y desglose
   $('rep-resumen').append(el('span', `Total: ${visibles.length}`, 'chip chip-total'));
   if (cfg.resumenPor) {
     contarPor(visibles, cfg.resumenPor).forEach(([nombre, cantidad]) =>
-      $('rep-resumen').append(el('span', `${nombre}: ${cantidad}`, 'chip'))
+      $('rep-resumen').append(el('span', `${cap(nombre)}: ${cantidad}`, 'chip'))
     );
   }
 
@@ -1221,10 +1616,50 @@ function dibujarReporte() {
   });
 }
 
-// CSV: usa la librería externa PapaParse (Papa.unparse) para convertir las filas a texto CSV
-function descargarCSV() {
-  if (typeof Papa === 'undefined') {
-    mostrarMensaje('No se pudo cargar la librería PapaParse. Revisa tu conexión a internet.', 'error');
+// Valor de una celda ya formateado (el mismo que se ve en la tabla)
+function valorCelda(fila, [clave, , formato]) {
+  const valor = formato ? formato(fila[clave]) : fila[clave];
+  return valor === '—' || valor == null ? '' : valor;
+}
+
+// PDF del reporte general (hoja horizontal, con resumen y tabla)
+function descargarReportePDF() {
+  const visibles = filasDelReporte();
+  if (!reporte || !visibles.length) return;
+
+  const cfg = reporte.cfg;
+  const pdf = nuevoPDF({ horizontal: true });
+  if (!pdf) return;
+
+  pdf.encabezado(`REPORTE DE ${cfg.titulo.toUpperCase()}`, NOMBRE_CLINICA);
+  pdf.campos([
+    ['Registros', String(visibles.length)],
+    ['Filtros', textoFiltros()],
+  ]);
+
+  if (cfg.resumenPor) {
+    pdf.seccion('Resumen');
+    pdf.texto(
+      contarPor(visibles, cfg.resumenPor)
+        .map(([nombre, cantidad]) => `${cap(nombre)}: ${cantidad}`)
+        .join('   |   ')
+    );
+  }
+
+  pdf.seccion('Detalle');
+  pdf.tabla(
+    cfg.columnas.map(([, nombre, , clase]) => ({ titulo: nombre, peso: clase === 'largo' ? 2.2 : 1 })),
+    visibles.map((fila) => cfg.columnas.map((columna) => valorCelda(fila, columna)))
+  );
+
+  pdf.guardar(`reporte-${reporte.tipo}-${hoyTexto()}.pdf`);
+  mostrarMensaje('PDF descargado correctamente.');
+}
+
+// Excel (.xlsx) del reporte general, con la librería externa SheetJS
+function descargarReporteExcel() {
+  if (typeof XLSX === 'undefined') {
+    mostrarMensaje('No se pudo cargar la librería de Excel. Revisa tu conexión a internet.', 'error');
     return;
   }
 
@@ -1232,31 +1667,21 @@ function descargarCSV() {
   if (!reporte || !visibles.length) return;
 
   const columnas = reporte.cfg.columnas;
-  const csv = Papa.unparse(
-    {
-      fields: columnas.map(([, nombre]) => nombre),
-      data: visibles.map((fila) =>
-        columnas.map(([clave, , formato]) => {
-          const valor = formato ? formato(fila[clave]) : fila[clave];
-          return valor ?? '';
-        })
-      ),
-    },
-    { escapeFormulae: true } // evita que Excel ejecute celdas que empiecen con = + - @
-  );
+  const datos = [
+    columnas.map(([, nombre]) => nombre),
+    ...visibles.map((fila) => columnas.map((columna) => valorCelda(fila, columna))),
+  ];
 
-  // "\ufeff" hace que Excel muestre bien los acentos
-  const archivo = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(archivo);
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = `reporte-${reporte.tipo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.append(enlace);
-  enlace.click();
-  enlace.remove();
-  URL.revokeObjectURL(url);
+  const hoja = XLSX.utils.aoa_to_sheet(datos);
+  hoja['!cols'] = columnas.map(([, nombre, , clase]) => ({
+    wch: clase === 'largo' ? 40 : Math.max(14, nombre.length + 4),
+  }));
 
-  mostrarMensaje('CSV descargado correctamente.');
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, reporte.cfg.titulo);
+  XLSX.writeFile(libro, `reporte-${reporte.tipo}-${hoyTexto()}.xlsx`);
+
+  mostrarMensaje('Excel descargado correctamente.');
 }
 
 // ============ Arranque ============
@@ -1318,7 +1743,9 @@ function iniciar() {
     dibujarReporte();
   });
   $('btn-generar').addEventListener('click', generarReporte);
-  $('btn-csv').addEventListener('click', descargarCSV);
+  $('btn-pdf').addEventListener('click', descargarReportePDF);
+  $('btn-excel').addEventListener('click', descargarReporteExcel);
+  $('btn-limpiar').addEventListener('click', limpiarReporte);
   $('rep-buscar').addEventListener('input', () => {
     clearTimeout(esperaReporte);
     esperaReporte = setTimeout(() => {

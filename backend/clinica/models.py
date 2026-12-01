@@ -32,7 +32,7 @@ class Mascota(models.Model):
         Cliente, on_delete=models.CASCADE, related_name='mascotas'
     )
     nombre = models.CharField(max_length=100)
-    especie = models.CharField(max_length=20, choices=ESPECIES)
+    especie = models.CharField(max_length=50)
     raza = models.CharField(max_length=100, blank=True)
     sexo = models.CharField(max_length=10, choices=SEXOS)
     fecha_nacimiento = models.DateField(null=True, blank=True)
